@@ -4,7 +4,7 @@ A menu bar app that lets [Dossiary](https://github.com/AarneAarebye/Dossiary) sc
 macOS supports (USB, network and AirPrint/eSCL scanners that Image Capture sees). It speaks
 [protocol version 2](../PROTOCOL.md) on `127.0.0.1:8766`.
 
-With Dossiary's "Make scans searchable automatically", scans come back at once and the helper makes them searchable in the background with macOS's own text recognition (Vision); results wait in `~/Library/Application Support/dossiary-scan-helper/ocr-jobs/` until Dossiary fetches them, at most 7 days.
+With Dossiary's "Make scans searchable automatically", scans come back at once and the helper makes them searchable in the background with macOS's own text recognition (Vision); results wait in `~/Library/Application Support/dossiary-scan-helper/ocr-jobs/` until Dossiary fetches them, at most 7 days. Since 0.11.0 this includes the Pi's scanners: the helper asks the Pi for the plain scan and adds the text itself, instead of waiting minutes for the Pi's own text recognition.
 
 **Photos.** A scanner that has a flatbed can scan to JPEG or PNG (`format`) over a chosen area
 (`area`): local scanners offer `full` (the whole glass, the default) and the standard areas that fit

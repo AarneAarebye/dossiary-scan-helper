@@ -173,3 +173,29 @@ private struct MetaBreakingEngine: OcrEngine {
     #expect(try mode(root) == 0o700)
     #expect(try mode(root.appendingPathComponent(id)) == 0o700)
 }
+
+/// Adds "+text" to the PDF; `hold` keeps every job waiting forever (a queue that is "stopped" mid-job).
+private struct PdfEngine: OcrEngine {
+    var hold = false
+    func makeSearchable(_ input: OcrJobInput) async throws -> Data { Data("pages".utf8) }
+    func addText(toPdf pdf: Data, languages: [String]) async throws -> Data {
+        if hold { await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in } }
+        return pdf + Data(" +text \(languages.joined(separator: "+"))".utf8)
+    }
+}
+
+@Test func aPdfJobAddsTheTextToTheWholePdfAndResumesAfterARestart() async throws {
+    let root = tempRoot()
+    let first = OcrJobQueue(root: root, engine: PdfEngine(hold: true))
+    let held = try await first.submit(pdf: Data("%PDF a".utf8), name: "a.pdf", pages: 3, languages: ["deu"])
+    let second = OcrJobQueue(root: root, engine: PdfEngine())
+    await second.start()
+    await second.waitUntilIdle()
+    #expect(await second.fetch(held) == .done(name: "a.pdf", pages: 3, pdf: Data("%PDF a +text deu".utf8)))
+    #expect(await second.fetch(held) == .unknown, "fetched once, then gone")
+    let next = try await second.submit(pdf: Data("%PDF b".utf8), name: "b.pdf", pages: 1, languages: ["deu", "eng"])
+    await second.waitUntilIdle()
+    #expect(await second.fetch(next) == .done(name: "b.pdf", pages: 1, pdf: Data("%PDF b +text deu+eng".utf8)))
+    let left = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+    #expect(left.filter(OcrJobQueue.isValidID).isEmpty, "nothing of a fetched job stays on disk")
+}

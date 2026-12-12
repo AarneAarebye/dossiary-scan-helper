@@ -12,6 +12,15 @@ public struct OcrJobInput: Sendable {
 /// Makes one searchable PDF. Throws when no searchable PDF could be made at all (the job then answers 500).
 public protocol OcrEngine: Sendable {
     func makeSearchable(_ input: OcrJobInput) async throws -> Data
+    /// A finished PDF (a network scanner's scan) with its text added; `languages` are protocol codes.
+    func addText(toPdf pdf: Data, languages: [String]) async throws -> Data
+}
+
+extension OcrEngine {
+    /// Vision over each page of the PDF, the page itself unchanged (`ButtonScanText`).
+    public func addText(toPdf pdf: Data, languages: [String]) async throws -> Data {
+        try await ButtonScanText.searchable(pdf, languages: languages)
+    }
 }
 
 public enum OcrJobStatus: Equatable, Sendable {
@@ -22,7 +31,9 @@ public enum OcrJobStatus: Equatable, Sendable {
 }
 
 /// PROTOCOL.md "Background OCR": jobs run one at a time, live on disk until fetched (at most 7 days), and
-/// resume after a restart. Layout: <root>/<id>/meta.json, page-<n>.img, result.pdf.
+/// resume after a restart. Layout: <root>/<id>/meta.json, page-<n>.img (or input.pdf), result.pdf.
+/// A job is made either from scanned pages (the helper's own scanners) or from a finished PDF (0.11.0: a scanner on a
+/// scanix500 server, whose scan comes without text; the helper adds it instead of the server's ocrmypdf).
 public actor OcrJobQueue {
     public static let retention: TimeInterval = 7 * 24 * 3600
     public static var defaultRoot: URL {
@@ -40,6 +51,8 @@ public actor OcrJobQueue {
         var sequence: Int
         var state: String       // "queued", "done", "failed"
         var message: String?
+        /// "pdf" for a job made from a finished PDF (input.pdf); nil for scanned pages.
+        var source: String?
     }
 
     private let root: URL
@@ -146,6 +159,31 @@ public actor OcrJobQueue {
         return id
     }
 
+    /// A job that adds the text to a finished PDF of `pages` pages.
+    public func submit(pdf: Data, name: String, pages: Int, languages: [String]) throws -> String {
+        ensureStarted()
+        let id = makeID()
+        let folder = dir(id)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                attributes: OcrJobQueue.ownerOnly)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: OcrJobQueue.ownerOnly)
+        do {
+            try pdf.write(to: folder.appendingPathComponent("input.pdf"))
+            let meta = Meta(name: name, pages: pages, dpis: [], languages: languages, fakeTexts: nil, createdAt: now(),
+                            sequence: nextSequence, state: "queued", message: nil, source: "pdf")
+            try writeMeta(meta, id)
+        } catch {
+            remove(id)
+            throw error
+        }
+        nextSequence += 1
+        order.append(id)
+        log("Text recognition job \(id.prefix(6))… queued for \(name).")
+        kick()
+        return id
+    }
+
     public func fetch(_ id: String) -> OcrJobStatus {
         ensureStarted()
         guard OcrJobQueue.isValidID(id), let meta = readMeta(id) else { return .unknown }
@@ -199,7 +237,27 @@ public actor OcrJobQueue {
     }
 
     private func runOne(_ id: String) async {
-        guard var meta = readMeta(id), meta.state == "queued" else { return }
+        guard let meta = readMeta(id), meta.state == "queued" else { return }
+        if meta.source == "pdf" { await runPdf(meta, id) } else { await runPages(meta, id) }
+    }
+
+    private func runPdf(_ meta: Meta, _ id: String) async {
+        var meta = meta
+        let folder = dir(id)
+        guard let input = try? Data(contentsOf: folder.appendingPathComponent("input.pdf")) else {
+            meta.state = "failed"; meta.message = "The scan of this job went missing."
+            finish(meta, id); return
+        }
+        let engine = self.engine, languages = meta.languages
+        await complete(&meta, id) {
+            try await Task.detached(priority: .utility) { try await engine.addText(toPdf: input, languages: languages) }.value
+        }
+        guard meta.state != "queued" else { return }
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("input.pdf"))
+    }
+
+    private func runPages(_ meta: Meta, _ id: String) async {
+        var meta = meta
         let folder = dir(id)
         var pages: [PageImage] = []
         for index in 0..<meta.pages {
@@ -212,22 +270,34 @@ public actor OcrJobQueue {
         let input = OcrJobInput(pages: pages, languages: meta.languages, fakeTexts: meta.fakeTexts,
                                 createdAt: meta.createdAt)
         let engine = self.engine
-        do {
+        await complete(&meta, id) {
             // Off the actor, so fetch() keeps answering while the engine works.
-            let pdf = try await Task.detached(priority: .utility) { try await engine.makeSearchable(input) }.value
-            try pdf.write(to: folder.appendingPathComponent("result.pdf"), options: .atomic)
-            meta.state = "done"
-            log("Text recognition job \(id.prefix(6))… done.")
-        } catch {
-            meta.state = "failed"
-            meta.message = (error as? ProtocolError)?.message ?? "Text recognition failed: \(error.localizedDescription)"
-            log("Text recognition job \(id.prefix(6))… failed: \(meta.message ?? "")")
+            try await Task.detached(priority: .utility) { try await engine.makeSearchable(input) }.value
         }
-        guard FileManager.default.fileExists(atPath: folder.path) else { return }  // expired meanwhile
-        guard finish(meta, id) else { return }
+        guard meta.state != "queued" else { return }
         for index in 0..<meta.pages {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent("page-\(index + 1).img"))
         }
+    }
+
+    /// Runs `work`, writes its PDF as the result and the job's final state. `meta.state` stays "queued" when the job
+    /// expired meanwhile or its state couldn't be saved (the job is gone then), so the caller leaves its inputs alone.
+    private func complete(_ meta: inout Meta, _ id: String, _ work: () async throws -> Data) async {
+        let folder = dir(id)
+        var final = meta
+        do {
+            let pdf = try await work()
+            try pdf.write(to: folder.appendingPathComponent("result.pdf"), options: .atomic)
+            final.state = "done"
+            log("Text recognition job \(id.prefix(6))… done.")
+        } catch {
+            final.state = "failed"
+            final.message = (error as? ProtocolError)?.message ?? "Text recognition failed: \(error.localizedDescription)"
+            log("Text recognition job \(id.prefix(6))… failed: \(final.message ?? "")")
+        }
+        guard FileManager.default.fileExists(atPath: folder.path) else { return }  // expired meanwhile
+        guard finish(final, id) else { return }
+        meta = final
     }
 
     /// Writes the job's final state. If that fails the job is removed, so the client gets 404 and falls back

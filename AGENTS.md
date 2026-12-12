@@ -56,6 +56,13 @@ Linux, macOS and Windows, and the macOS unit tests, localization tests and confo
   taken at once; `ButtonScanText.searchable` (Vision, `deu`+`eng`, pages rendered at 300 dpi for recognition only) draws
   each page as it came with invisible text over it before the save. `failed` scans get the same. When recognition
   fails the PDF is saved as it came; a scan is never held back or lost for it. `pending` is still waited for (30 min).
+- Network scans get their text here (0.11.0): with an `OcrJobQueue`, `Router.runScan` sends a `remote:` scan to the
+  server without `ocr` and queues each PDF it gets as a PDF job (`OcrJobQueue.submit(pdf:…)`, `input.pdf`,
+  `OcrEngine.addText(toPdf:languages:)`, by default `ButtonScanText.searchable`); the job id is the helper's own, so
+  `GET /ocr/<job>` and `ProfileScanRunner` work as for a local scan. Network scanners that make PDFs then offer the
+  helper's languages. Without a queue the scan is forwarded with `ocr` as before (`remote.` job ids).
+  Keep that forwarding path: the user may move the hub to an Intel Mac mini, where the server's ocrmypdf (it deskews)
+  could be fast enough again; a per-server choice would only pick the path.
 - Button press sound (0.6.1): `ButtonScanPickup.onButtonPress` plays Tink (color/bw/custom) or Glass
   (finish) via `ButtonPressSound`; menu switch backed by `ButtonPressSetting`; needs scanix500 0.10.1.
 - Scan profiles (0.7.0): the menu lists profiles (`ScanProfileStore`, `profiles.json` in Application Support) and "Scan profiles…"

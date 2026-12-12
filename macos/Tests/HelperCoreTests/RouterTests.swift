@@ -257,3 +257,80 @@ private func remoteRouter(handler: @escaping @Sendable (RemoteRequest) throws ->
     let response = await router.handle(req("GET", "/ocr/remote.\(server.id).j1", token: token))
     #expect(response.status == 202 && object(response)["state"] as? String == "running")
 }
+
+/// Adds "+text <languages>" to the PDF it gets, or fails.
+private struct PdfTextEngine: OcrEngine {
+    var fail = false
+    func makeSearchable(_ input: OcrJobInput) async throws -> Data { Data("pages".utf8) }
+    func addText(toPdf pdf: Data, languages: [String]) async throws -> Data {
+        if fail { throw ProtocolError(500, "Text recognition failed on every page.") }
+        return pdf + Data(" +text \(languages.joined(separator: "+"))".utf8)
+    }
+}
+
+private func remoteRouterWithQueue(engine: OcrEngine = PdfTextEngine(), fileName: String = "scan_1.pdf",
+                                   transport: FakeTransport? = nil) -> (Router, String, RemoteServer, FakeTransport, OcrJobQueue) {
+    let pairing = PairingStore(mode: .fake)
+    let token = try! pairing.pair(code: "000000", client: nil)
+    let (store, server) = pairedStore()
+    let fake = transport ?? FakeTransport { request in
+        request.path == "/scanners" ? (200, ["scanners": [piScanner]])
+            : (200, ["ok": true, "partial": false, "message": "2 pages scanned.",
+                     "files": [["name": fileName, "pages": 2, "data": Data("%PDF scan".utf8).base64EncodedString()]]])
+    }
+    let remote = RemoteScanners(store: store, transport: { _ in fake })
+    let queue = OcrJobQueue(root: FileManager.default.temporaryDirectory
+        .appendingPathComponent("router-remote-ocr-\(UUID().uuidString)"), engine: engine)
+    let router = Router(backend: FakeBackend(), pairing: pairing, ocrJobs: queue, ocrLanguages: ["deu", "eng", "fra"],
+                        remote: remote)
+    return (router, token, server, fake, queue)
+}
+
+@Test func aNetworkScanGetsItsTextHereNotOnTheServer() async throws {
+    let (router, token, server, transport, queue) = remoteRouterWithQueue()
+    let body = #"{"scanner":"remote:\#(server.id):sane:ix500","source":"feeder","ocr":true,"ocrLanguages":["deu","eng"]}"#
+    let response = await router.handle(req("POST", "/scan", token: token, body: body))
+    #expect(response.status == 200)
+    let sent = try #require(transport.sent.first { $0.path == "/scan" })
+    let forwarded = try #require((try? JSONSerialization.jsonObject(with: sent.body ?? Data())) as? [String: Any])
+    #expect(forwarded["ocr"] == nil && forwarded["ocrLanguages"] == nil, "the server is not asked for text")
+    let file = try #require((object(response)["files"] as? [[String: Any]])?.first)
+    #expect(file["data"] as? String == Data("%PDF scan".utf8).base64EncodedString(), "the plain scan comes at once")
+    let job = try #require(file["ocrJob"] as? String)
+    #expect(OcrJobQueue.isValidID(job), "a job of this helper, not the server's")
+    await queue.waitUntilIdle()
+    let done = await router.handle(req("GET", "/ocr/\(job)", token: token))
+    #expect(done.status == 200)
+    let result = try #require((object(done)["files"] as? [[String: Any]])?.first)
+    #expect(result["name"] as? String == "scan_1.pdf" && result["pages"] as? Int == 2)
+    let pdf = Data(base64Encoded: result["data"] as? String ?? "") ?? Data()
+    #expect(String(decoding: pdf, as: UTF8.self) == "%PDF scan +text deu+eng")
+}
+
+@Test func aNetworkScanWhoseTextFailsHereAnswers500LikeALocalJob() async throws {
+    let (router, token, server, _, queue) = remoteRouterWithQueue(engine: PdfTextEngine(fail: true))
+    let body = #"{"scanner":"remote:\#(server.id):sane:ix500","source":"feeder","ocr":true,"ocrLanguages":["deu"]}"#
+    let response = await router.handle(req("POST", "/scan", token: token, body: body))
+    let job = try #require((object(response)["files"] as? [[String: Any]])?.first?["ocrJob"] as? String)
+    await queue.waitUntilIdle()
+    let failed = await router.handle(req("GET", "/ocr/\(job)", token: token))
+    #expect(failed.status == 500)
+}
+
+@Test func aNetworkScanWithoutOcrAndAnImageGetNoJob() async throws {
+    let (router, token, server, _, _) = remoteRouterWithQueue()
+    let plain = #"{"scanner":"remote:\#(server.id):sane:ix500","source":"feeder"}"#
+    let file = (object(await router.handle(req("POST", "/scan", token: token, body: plain)))["files"] as? [[String: Any]])?.first
+    #expect(file != nil && file?["ocrJob"] == nil)
+    let (imageRouter, imageToken, imageServer, _, _) = remoteRouterWithQueue(fileName: "scan_1.jpg")
+    let ocr = #"{"scanner":"remote:\#(imageServer.id):sane:ix500","source":"feeder","ocr":true,"ocrLanguages":["deu"]}"#
+    let image = (object(await imageRouter.handle(req("POST", "/scan", token: imageToken, body: ocr)))["files"] as? [[String: Any]])?.first
+    #expect(image != nil && image?["ocrJob"] == nil)
+}
+
+@Test func networkScannersOfferThisHelpersLanguagesWhenItHasAQueue() async {
+    let (router, token, server, _, _) = remoteRouterWithQueue()
+    let list = object(await router.handle(req("GET", "/scanners", token: token)))["scanners"] as? [[String: Any]] ?? []
+    let pi = list.first { $0["id"] as? String == "remote:\(server.id):sane:ix500" }
+    #expect(((pi?["ocr"] as? [String: Any])?["languages"] as? [String]) == ["deu", "eng", "fra"])
+}

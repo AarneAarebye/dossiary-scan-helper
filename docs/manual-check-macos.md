@@ -41,7 +41,7 @@ Use a test folder for the saved scans, and delete the test profiles afterwards.
 - [ ] With the Pi's 8800F on and node-000 added: Scan profiles… › New… lists "Canon CanoScan 8800F (node-000)"; the form offers PDF, JPEG, PNG and paper sizes, no "Scan both sides".
 - [ ] A profile for one of the Mac's own scanners offers "Make the PDF searchable (OCR)".
 - [ ] Save a profile "8800F A4 JPEG" into a test folder and click it: the menu shows "Scanning “8800F A4 JPEG”…" and all profile entries are greyed; a notification "1 page scanned" appears and a `scan_YYYY-MM-DD_HHMMSS.jpg` is in the folder.
-- [ ] A PDF profile with "Make the PDF searchable (OCR)": the PDF is saved after the Pi's text recognition (up to 10 minutes) and its text can be selected in Preview.
+- [ ] A PDF profile for the Pi's iX500 with "Make the PDF searchable (OCR)": the PDF is saved seconds after the scan (the helper adds the text, 0.11.0) and its text can be selected in Preview.
 - [ ] The iX500 on the Pi with "Scan both sides": a feeder scan saves one PDF with all pages.
 - [ ] Switch the 8800F off and click a profile: a "Scan failed" notification names the reason and nothing is saved.
 - [ ] Start a scan from Dossiary and click a profile at the same time: the profile reports "Another scan is still running" (only for scanners on the same Mac; two Pis' scanners are independent).

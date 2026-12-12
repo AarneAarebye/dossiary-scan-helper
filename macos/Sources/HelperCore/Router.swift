@@ -148,7 +148,13 @@ public final class Router: @unchecked Sendable {
         let (scanner, settings) = try ScanRequestValidator.validate(body, scanners: await scanners())
         if let remote, remote.owns(scanner.id) {
             log("Scanning with \(scanner.name) over the network: \(settings.source.rawValue), \(settings.colorMode.rawValue), \(settings.resolution) dpi\(settings.duplex ? ", both sides" : "")\(settings.ocr ? ", searchable" : "").")
-            let (status, payload) = try await remote.scan(scannerID: scanner.id, settings: settings)
+            // With a job queue here the text is added here (0.11.0): the server's ocrmypdf took minutes.
+            var forwarded = settings
+            if ocrJobs != nil { forwarded.ocr = false; forwarded.ocrLanguages = [] }
+            var (status, payload) = try await remote.scan(scannerID: scanner.id, settings: forwarded)
+            if settings.ocr, let ocrJobs, let files = payload["files"] as? [[String: Any]] {
+                payload["files"] = await queueText(files, languages: settings.ocrLanguages, in: ocrJobs)
+            }
             log(payload["message"] as? String ?? "Network scan finished.")
             return (status, payload)
         }
@@ -183,11 +189,31 @@ public final class Router: @unchecked Sendable {
         return (200, payload)
     }
 
+    /// Gives each PDF of a network scan a text recognition job here. A file whose job can't be queued goes out
+    /// without one, as a scan from the helper's own scanners does: the client makes it searchable itself.
+    private func queueText(_ files: [[String: Any]], languages: [String], in ocrJobs: OcrJobQueue) async -> [[String: Any]] {
+        var result: [[String: Any]] = []
+        for var file in files {
+            if let name = file["name"] as? String, name.lowercased().hasSuffix(".pdf"),
+               let encoded = file["data"] as? String, let pdf = Data(base64Encoded: encoded) {
+                do {
+                    file["ocrJob"] = try await ocrJobs.submit(pdf: pdf, name: name, pages: file["pages"] as? Int ?? 0,
+                                                              languages: languages)
+                } catch {
+                    log("Couldn't queue text recognition for \(name): \(error.localizedDescription)")
+                }
+            }
+            result.append(file)
+        }
+        return result
+    }
+
     /// The scanners as GET /scanners offers them (OCR languages filled in), for the helper's own menu and form.
     public func offeredScanners() async -> [ScannerInfo] { await scanners() }
 
     /// The backend's scanners as offered: without a job queue nothing offers `ocr` (fake:ocr included);
-    /// with one, scanners without their own list get the engine's languages.
+    /// with one, scanners without their own list get the engine's languages. With a job queue a network scanner that
+    /// makes PDFs offers this helper's languages, since its text is recognised here; without one, the server's.
     private func scanners() async -> [ScannerInfo] {
         let local = await backend.listScanners().map { scanner in
             var scanner = scanner
@@ -195,7 +221,12 @@ public final class Router: @unchecked Sendable {
             else if scanner.ocrLanguages.isEmpty { scanner.ocrLanguages = ocrLanguages }
             return scanner
         }
-        return local + (await remote?.listScanners() ?? [])
+        let network = (await remote?.listScanners() ?? []).map { scanner in
+            var scanner = scanner
+            if ocrJobs != nil { scanner.ocrLanguages = scanner.formats.contains("pdf") ? ocrLanguages : [] }
+            return scanner
+        }
+        return local + network
     }
 
     private func ocr(_ id: String, origin: String?) async -> HTTPResponse {
