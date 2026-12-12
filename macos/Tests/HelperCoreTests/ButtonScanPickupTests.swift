@@ -706,3 +706,53 @@ private final class StampBox: @unchecked Sendable {
     var count: Int { lock.withLock { stamps.count } }
     var last: Date? { lock.withLock { stamps.last } }
 }
+
+// MARK: No OCR on the Pi (0.10.0, scanix500 0.13.0)
+
+private final class TextCalls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _bodies: [Data] = []
+    func add(_ d: Data) { lock.withLock { _bodies.append(d) } }
+    var bodies: [Data] { lock.withLock { _bodies } }
+}
+
+@Test func aSkippedScanIsTakenAtOnceAndGetsItsTextHere() async throws {
+    let rig = Rig()
+    rig.script.add(idA, name: "a.pdf", ocr: "skipped", body: pdf("plain"))
+    rig.script.add(idB, name: "b.pdf", ocr: "done", body: pdf("searchable"))
+    let calls = TextCalls()
+    let transport = rig.transport
+    let pickup = ButtonScanPickup(store: rig.store, folder: rig.folder, ledger: rig.ledger, transport: { _ in transport },
+                                  addText: { calls.add($0); return $0 + Data(" +text".utf8) })
+    await pickup.pickUpOnce()
+    #expect(rig.files == ["a.pdf", "b.pdf"], "no waiting for a skipped scan")
+    #expect(calls.bodies == [pdf("plain")], "only the scan without text is recognised")
+    #expect(try Data(contentsOf: rig.dir.appendingPathComponent("a.pdf")) == pdf("plain") + Data(" +text".utf8))
+    #expect(try Data(contentsOf: rig.dir.appendingPathComponent("b.pdf")) == pdf("searchable"))
+    #expect(rig.script.deleted == [idA, idB])
+}
+
+@Test func aFailedRecognitionSavesTheScanAsItCame() async throws {
+    let rig = Rig()
+    rig.script.add(idA, name: "a.pdf", ocr: "skipped", body: pdf("plain"))
+    let logs = Rig.Box()
+    let transport = rig.transport
+    let pickup = ButtonScanPickup(store: rig.store, folder: rig.folder, ledger: rig.ledger, transport: { _ in transport },
+                                  addText: { _ in throw ProtocolError(500, "no") }, log: { logs.add($0) })
+    await pickup.pickUpOnce()
+    #expect(try Data(contentsOf: rig.dir.appendingPathComponent("a.pdf")) == pdf("plain"))
+    #expect(rig.script.deleted == [idA], "saved, so it goes on the server")
+    #expect(logs.lines.contains { $0.contains("saved without text") })
+}
+
+@Test func aScanWhoseOcrFailedOnTheServerGetsItsTextHere() async throws {
+    let rig = Rig()
+    rig.script.add(idA, name: "a.pdf", ocr: "failed", body: pdf("plain"))
+    let calls = TextCalls()
+    let transport = rig.transport
+    let pickup = ButtonScanPickup(store: rig.store, folder: rig.folder, ledger: rig.ledger, transport: { _ in transport },
+                                  addText: { calls.add($0); return $0 })
+    await pickup.pickUpOnce()
+    #expect(calls.bodies == [pdf("plain")])
+    #expect(rig.files == ["a.pdf"])
+}

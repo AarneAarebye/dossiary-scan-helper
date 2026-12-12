@@ -342,7 +342,9 @@ token from pairing):
   "created", "ocr"}]}`, oldest first. `name` is a file name
   (`scan_YYYY-MM-DD_HHMMSS.pdf`), `bytes` the size of the PDF, `created` an
   ISO 8601 time. `ocr` is `"pending"` while text recognition runs, then
-  `"done"` or `"failed"`.
+  `"done"` or `"failed"`; `"skipped"` (scanix500 0.13.0) means the server
+  ran none: the PDF has no text layer and the helper adds it (the macOS
+  helper with Vision, 0.10.0).
 - `GET /button-scans/<id>` → `200` with the PDF (`application/pdf`, with
   `Content-Length`; `X-Scanix500-Ocr: pending` while recognition is not
   done). A helper should use the list's `ocr` field rather than the header.

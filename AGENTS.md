@@ -52,6 +52,10 @@ Linux, macOS and Windows, and the macOS unit tests, localization tests and confo
 - Button scans (0.6.0): `ButtonScanPickup` fetches PDFs from paired scan servers
   (`GET/DELETE /button-scans…`), deletes on the server only after the file is saved; ledger
   `picked-up.json`; folder setting `buttonScanFolder`.
+- Button scans without OCR on the Pi (0.10.0, scanix500 0.13.0): the server lists them with `ocr: skipped` and they are
+  taken at once; `ButtonScanText.searchable` (Vision, `deu`+`eng`, pages rendered at 300 dpi for recognition only) draws
+  each page as it came with invisible text over it before the save. `failed` scans get the same. When recognition
+  fails the PDF is saved as it came; a scan is never held back or lost for it. `pending` is still waited for (30 min).
 - Button press sound (0.6.1): `ButtonScanPickup.onButtonPress` plays Tink (color/bw/custom) or Glass
   (finish) via `ButtonPressSound`; menu switch backed by `ButtonPressSetting`; needs scanix500 0.10.1.
 - Scan profiles (0.7.0): the menu lists profiles (`ScanProfileStore`, `profiles.json` in Application Support) and "Scan profiles…"

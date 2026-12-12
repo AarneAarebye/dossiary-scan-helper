@@ -45,6 +45,8 @@ public final class ButtonScanPickup: @unchecked Sendable {
     private var handler: @Sendable (PickedUpScan) -> Void
     private var pressHandler: @Sendable (ButtonPress) -> Void
     private let log: @Sendable (String) -> Void
+    /// Adds the text layer to a PDF the server sent without one (`ButtonScanText.searchable`; tests pass their own).
+    private let addText: @Sendable (Data) async throws -> Data
 
     private let lock = NSLock()
     private var running = false
@@ -62,10 +64,12 @@ public final class ButtonScanPickup: @unchecked Sendable {
                 clock: @escaping @Sendable () -> Date = Date.init,
                 onPickedUp: @escaping @Sendable (PickedUpScan) -> Void = { _ in },
                 onButtonPress: @escaping @Sendable (ButtonPress) -> Void = { _ in },
+                addText: @escaping @Sendable (Data) async throws -> Data = { try await ButtonScanText.searchable($0) },
                 log: @escaping @Sendable (String) -> Void = { _ in }) {
         let routes = RemoteRoutes(store: store)
         self.store = store; self.folder = folder; self.ledger = ledger; self.transport = transport ?? { routes.transport(for: $0) }
         self.clock = clock; self.handler = onPickedUp; self.pressHandler = onButtonPress; self.log = log
+        self.addText = addText
     }
 
     /// Called after each scan is saved. Settable after init, for a notifier created later.
@@ -201,7 +205,8 @@ public final class ButtonScanPickup: @unchecked Sendable {
             let bytes = entry["bytes"] as? Int
             do {
                 if !known(key) {
-                    guard readyToTake(key: key, ocr: entry["ocr"] as? String) else { continue }
+                    let ocr = entry["ocr"] as? String
+                    guard readyToTake(key: key, ocr: ocr) else { continue }
                     if problems.save != nil { continue }   // the folder is the same for every scan this pass
                     guard let bytes else {   // the list must say how big the PDF is
                         if lock.withLock({ incompleteLogged.insert(key).inserted }) {
@@ -235,8 +240,16 @@ public final class ButtonScanPickup: @unchecked Sendable {
                         if errors >= Self.maxErrorsInARow { return }
                         continue
                     }
+                    // Sent without text (scanix500 0.13.0 skips OCR on the Pi; or its OCR failed): Vision adds it here.
+                    // If that fails the PDF is saved as it came, never lost.
+                    var pdf = reply.body
+                    if ocr == "skipped" || ocr == "failed" {
+                        do { pdf = try await addText(reply.body) } catch {
+                            log("Button scans: text recognition failed for a scan from \(server.name); saved without text.")
+                        }
+                    }
                     let file: URL
-                    do { file = try folder.save(reply.body, named: name) } catch {
+                    do { file = try folder.save(pdf, named: name) } catch {
                         let reason = (error as? ButtonScanSaveError)?.reason ?? error.localizedDescription
                         problems.save = .cannotSave(reason: reason)
                         log(problems.save!.logText)
@@ -273,8 +286,9 @@ public final class ButtonScanPickup: @unchecked Sendable {
         }
     }
 
+    /// `skipped` (no OCR on the server, 0.10.0), `done` and `failed` are taken at once; `pending` is waited for.
     private func readyToTake(key: String, ocr: String?) -> Bool {
-        if ocr == "done" || ocr == "failed" { return true }
+        if ocr == "done" || ocr == "failed" || ocr == "skipped" { return true }
         let now = clock()
         return lock.withLock {
             let seen = firstSeen[key] ?? now
