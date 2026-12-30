@@ -1362,42 +1362,42 @@
         }
       }
     },
-    "The fingerprint should match the output of “scanix500-server status” on the Pi. Then enter a code from “sudo scanix500-server pair”, run on the Pi—or, if an iX500 is connected to it, click the button below and press its Scan button within 2 minutes.": {
+    "The fingerprint should match the output of “scanix500-server status” on the hub. Then enter a code from “sudo scanix500-server pair”, run on the hub—or, if an iX500 is connected to it, click the button below and press its Scan button within 2 minutes.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Fingerabdruck sollte mit der Ausgabe von „scanix500-server status“ auf dem Pi übereinstimmen. Gib dann einen Code von „sudo scanix500-server pair“ ein, auf dem Pi ausgeführt – oder klicke, falls ein iX500 daran angeschlossen ist, unten auf die Taste und drücke innerhalb von 2 Minuten dessen Scan-Taste."
+            "value": "Der Fingerabdruck sollte mit der Ausgabe von „scanix500-server status“ auf dem Hub übereinstimmen. Gib dann einen Code von „sudo scanix500-server pair“ ein, auf dem Hub ausgeführt – oder klicke, falls ein iX500 daran angeschlossen ist, unten auf die Taste und drücke innerhalb von 2 Minuten dessen Scan-Taste."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La huella debe coincidir con la salida de «scanix500-server status» en la Pi. Después introduce un código de «sudo scanix500-server pair», ejecutado en la Pi, o, si tiene un iX500 conectado, pulsa el botón de abajo y, en 2 minutos, el botón Scan del iX500."
+            "value": "La huella debe coincidir con la salida de «scanix500-server status» en el hub. Después introduce un código de «sudo scanix500-server pair», ejecutado en el hub, o, si tiene un iX500 conectado, pulsa el botón de abajo y, en 2 minutos, el botón Scan del iX500."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L'empreinte doit correspondre à la sortie de « scanix500-server status » sur le Pi. Saisissez ensuite un code de « sudo scanix500-server pair », exécuté sur le Pi — ou, si un iX500 y est branché, cliquez sur le bouton ci-dessous et appuyez sur sa touche Scan dans les 2 minutes."
+            "value": "L'empreinte doit correspondre à la sortie de « scanix500-server status » sur le hub. Saisissez ensuite un code de « sudo scanix500-server pair », exécuté sur le hub — ou, si un iX500 y est branché, cliquez sur le bouton ci-dessous et appuyez sur sa touche Scan dans les 2 minutes."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "指纹应与 Pi 上“scanix500-server status”的输出一致。然后输入在 Pi 上运行“sudo scanix500-server pair”得到的代码；如果 Pi 上连接了 iX500，也可点击下方按钮，并在 2 分钟内按下它的 Scan 键。"
+            "value": "指纹应与中枢上“scanix500-server status”的输出一致。然后输入在中枢上运行“sudo scanix500-server pair”得到的代码；如果中枢上连接了 iX500，也可点击下方按钮，并在 2 分钟内按下它的 Scan 键。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "指紋應與 Pi 上「scanix500-server status」的輸出一致。然後輸入在 Pi 上執行「sudo scanix500-server pair」得到的代碼；如果 Pi 上連接了 iX500，也可按下方按鈕，並在 2 分鐘內按下它的 Scan 鍵。"
+            "value": "指紋應與中樞上「scanix500-server status」的輸出一致。然後輸入在中樞上執行「sudo scanix500-server pair」得到的代碼；如果中樞上連接了 iX500，也可按下方按鈕，並在 2 分鐘內按下它的 Scan 鍵。"
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Մատնահետքը պետք է համընկնի Pi-ի վրա «scanix500-server status»-ի արդյունքի հետ։ Հետո մուտքագրեք Pi-ի վրա կատարված «sudo scanix500-server pair»-ի կոդը, կամ եթե դրան iX500 է միացված, սեղմեք ներքևի կոճակը և 2 րոպեի ընթացքում սեղմեք նրա Scan կոճակը։"
+            "value": "Մատնահետքը պետք է համընկնի հաբի վրա «scanix500-server status»-ի արդյունքի հետ։ Հետո մուտքագրեք հաբի վրա կատարված «sudo scanix500-server pair»-ի կոդը, կամ եթե դրան iX500 է միացված, սեղմեք ներքևի կոճակը և 2 րոպեի ընթացքում սեղմեք նրա Scan կոճակը։"
           }
         }
       }

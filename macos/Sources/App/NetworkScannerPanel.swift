@@ -104,7 +104,7 @@ final class NetworkScannerPanel: NSPanel {
                 probe = found
                 detailLabel.stringValue = L("%1$@ at %2$@", found.name, host) + "\n"
                     + L("Fingerprint: %@", RemoteFingerprint.display(found.fingerprint)) + "\n"
-                    + L("The fingerprint should match the output of “scanix500-server status” on the Pi. Then enter a code from “sudo scanix500-server pair”, run on the Pi—or, if an iX500 is connected to it, click the button below and press its Scan button within 2 minutes.")
+                    + L("The fingerprint should match the output of “scanix500-server status” on the hub. Then enter a code from “sudo scanix500-server pair”, run on the hub—or, if an iX500 is connected to it, click the button below and press its Scan button within 2 minutes.")
                 setPairingEnabled(true)
             } catch {
                 probe = nil
